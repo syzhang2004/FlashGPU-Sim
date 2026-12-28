@@ -7,6 +7,8 @@
 | [`H100-Calibrated/`](./H100-Calibrated/) | **校准后的单卡 H100 模拟器** *(原始保留)* | 单卡 H100 微架构校准源码、完整补丁（`flashgpu-6464b46.patch`）、参数对照表、探针与校准脚本。 |
 | [`2GPU-Shared-HBM/`](./2GPU-Shared-HBM/) | **多 GPU 共享 HBM 内存池（未校准基线版）** *(原始保留)* | 基于原版未校准 H100 配置实现的双 GPU 共享 HBM 池基线版本，用于对照复现。 |
 | [`2GPU-Shared-HBM-Calibrated/`](./2GPU-Shared-HBM-Calibrated/) | **校准版多 GPU 共享 HBM 内存池 + 页级自适应 L2 目录（最新）** | 在多 GPU 共享 HBM 池基础上合入已发布 CTA 校准版 H100 补丁与配置，修复通道飞行管道队列耦合，并新增基于共享 TLB 的 **4 KiB 页级 Owner/Shared 自适应 L2 缓存策略**（`-gpgpu_hbm_pool_page_dir 1`）。 |
+| [`l2_noc_benchmark/`](./l2_noc_benchmark/) | **真机 H100 SXM5 vs FlashGPU-Sim L2/NoC 实测带宽套件** | 8 组正交 CUDA/Hopper 算子源码（[`l2_noc_bench.cu`](./l2_noc_benchmark/l2_noc_bench.cu)）、一键编译/真机/6 档频率扫描与误差对比脚本，以及真实 H100 SXM5（1980.1 MHz）与 48 项仿真对比数据。 |
+| [`excalidraw/`](./excalidraw/) | **架构演进、队列解耦、方案 D 与真机对比 Excalidraw 图集** | 包含 6 张工程技术版图（`01`–`06`）与 6 张通俗故事 + 初中数学版图（`eli5/01`–`06`），可直接拖入 Excalidraw 浏览与编辑。 |
 
 > 说明：所有目录均已排除 `build/`、`lib/`、`__pycache__/` 等编译产物与运行日志，拉取后按各目录说明编译即可运行。
 
@@ -52,8 +54,23 @@ make -j "$(nproc)"
 
 ---
 
-## 2. 历史保留版本
+## 2. 真机 H100 SXM5 vs FlashGPU-Sim：L2 与 NoC 带宽对比套件（`l2_noc_benchmark/`）
+
+[`l2_noc_benchmark/l2_noc_bench.cu`](./l2_noc_benchmark/l2_noc_bench.cu) 实现了一套同时兼容真机 Hopper（`sm_90a`）与 FlashGPU-Sim 的 8 组正交 L2/NoC 微基准（另附 `hbm_cold_read` 与 `clock_probe`）：
+- `l2_ldg_read`、`l2_ldg_write`、`l2_ldg_rw`、`l2_cpasync_read`、`l2_tma_read`、`l2_tma_reuse`、`noc_broadcast_read`、`noc_strided_read`
+
+在真实 **NVIDIA H100 80GB HBM3 SXM5（700W，132 SM，实测 1980.1 MHz）** 与 **FlashGPU-Sim 6 档 `(f_ICNT : f_L2)` 频率扫描（48/48 项全通过，同构 2 MiB / 264 CTAs，0.00% L2 Miss）** 下的实测结论：
+- **核心 TMA 复用路径（`l2_tma_reuse`）**：真机 **9.97 TB/s** vs 模拟器 `3660:3660` **10.07 TB/s（+1.0%）**；`3660:3020` 为 **9.46 TB/s（-5.1%）**；`3300:3020` 双 TMA 同步收敛至 **±7%**；降回 `1980:1980` 则暴跌至 **6.59 TB/s（-33.9%）**。
+- **结构性偏差发现**：真机 L2 写仅 **3.78–4.04 TB/s**（约为读的一半），模拟器读写等宽达 **8.13 TB/s（+115%）**；真机 `noc_broadcast_read` 达 **10.14–13.64 TB/s**、`noc_strided_read` 达 **10.03 TB/s**，模拟器普通 LDG 受 SM 单槽限制锁死在 **~6.9 TB/s**。
+- 完整脚本、实测 JSON 与复现说明见 [`l2_noc_benchmark/README.md`](./l2_noc_benchmark/README.md)，配套可视化图表见 [`excalidraw/`](./excalidraw/)。
+
+---
+
+## 3. 历史保留版本
 
 - **[`H100-Calibrated/`](./H100-Calibrated/)**：单卡 H100 校准版源码（`simulator/`）、完整补丁与参数对照（`flashgpu-changes/`）、校准脚本与 [`阶段总结.md`](./H100-Calibrated/阶段总结.md)。
 - **[`2GPU-Shared-HBM/`](./2GPU-Shared-HBM/)**：原未校准版多 GPU 共享 HBM 内存池源码与 10 个双卡测试用例（详细说明见 [`2GPU-Shared-HBM/README.md`](./2GPU-Shared-HBM/README.md)）。
-- **版本标签 `v1.0-initial`**：指向最初仅含上述两个目录的基线提交 `f60a495`，可随时 `git checkout v1.0-initial` 还原。
+- **版本标签**：
+  - `v1.0-initial`（`f60a495`）：最初仅含 `H100-Calibrated/` 与 `2GPU-Shared-HBM/` 的基线快照；
+  - `v2.0-calibrated-pagedir`（`fb9f259`）：合入 `2GPU-Shared-HBM-Calibrated/`（H100 CTA 校准 + 队列解耦 + 方案 D 页级目录）；
+  - `v2.1-l2-noc-bench`：新增 `l2_noc_benchmark/` 8 算子真机/模拟器带宽对比套件与 `excalidraw/` 图集。

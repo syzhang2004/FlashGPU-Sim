@@ -13,6 +13,7 @@ __pycache__/
 
 # Simulator runtime outputs & logs
 *.log
+!l2_noc_benchmark/results_hw_h100/raw_bench*.log
 _app_cuda_version_*
 _cuobjdump_list_ptx_*
 _ptx*
